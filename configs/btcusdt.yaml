@@ -1,0 +1,63 @@
+symbol: BTCUSDT
+bar_seconds: 30
+
+data:
+  archive_base: https://data.binance.vision
+  rest_base: https://data-api.binance.vision
+  ws_base: wss://data-stream.binance.vision
+  root: data
+  min_seconds_per_bar: 30
+
+windows:
+  parkinson: 40
+  roll: 120
+  theilsen: 30
+  zscore: 30
+  outcome: 480
+  hit_rate: 120
+
+horizon_bars: 2
+execution_delay_bars: 1
+
+quality:
+  max_abs_bar_return: 0.02
+  max_staleness_ms: 5000
+  book_max_age_ms: 2000
+
+costs:
+  taker_fee_bps: 10.0
+  slippage_bps: 1.0
+  fallback_half_spread_bps: 1.0
+
+risk:
+  kelly_fraction: 0.25
+  max_position_frac: 0.10
+  max_daily_loss_frac: 0.02
+  max_exposure: 1.0
+  es_alpha_95: 0.05
+  es_alpha_99: 0.01
+  es_budget: 0.015
+  min_outcomes: 40
+  min_calibration_samples: 200
+
+threshold:
+  floor_ev: 0.00005
+  vol_ref: 0.0008
+  vol_weight: 1.5
+  quality_weight: 1.0
+  hit_weight: 1.0
+  extreme_vol_weight: 0.75
+  decay: 0.15
+  deterioration_z: 2.5
+
+walkforward:
+  min_train_days: 60
+  test_days: 30
+  validation_fraction: 0.2
+
+model_b:
+  min_samples: 3000
+  snapshot_horizon_seconds: 60
+
+paper:
+  initial_cash: 10000.0
