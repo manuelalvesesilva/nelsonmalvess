@@ -21,7 +21,7 @@ As features em `t` usam apenas dados com timestamp `<= t`. A execução simulada
 ## Modelos
 
 1. Parkinson — volatilidade numa janela de barras de 30 segundos.
-2. Roll — spread implícito nas variações de preço. Inválido se a covariância não for negativa. Com livro ao vivo, o spread cotado é a referência.
+2. Roll — spread implícito nas variações de preço. Inválido se a covariância não for negativa. No backtest histórico, um Roll inválido impede a decisão. Com livro ao vivo, o spread cotado é a referência e pode substituir o Roll em falta.
 3. Theil-Sen — declive mediano do log-preço.
 4. Z-Score — resíduo face à recta Theil-Sen, padronizado pela MAD. O sinal do declive e o sinal do resíduo distinguem continuação de deterioração.
 5. Queue Imbalance — só com livro sincronizado, fresco e com spread não cruzado.

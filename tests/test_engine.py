@@ -125,11 +125,16 @@ def test_kelly_is_zero_without_calibration():
     assert size == 0.0
 
 
-def test_model_b_refuses_short_book_history(config):
+def test_model_b_refuses_short_book_history(config, tmp_path):
     with pytest.raises(ValueError):
         make_model_b(10, int(config["model_b"]["min_samples"]))
-    result = train_model_b(config, None)
+    isolated = dict(config)
+    isolated["_root"] = str(tmp_path)
+    isolated["data"] = dict(config["data"])
+    isolated["data"]["root"] = "data"
+    result = train_model_b(isolated, None)
     assert result["trained"] is False
+    assert result["samples"] == 0
 
 
 def test_adversarial_attacks_are_blocked(config):

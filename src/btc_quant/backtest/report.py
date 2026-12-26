@@ -34,6 +34,10 @@ def write_backtest_report(result: dict, out_dir: Path) -> Path:
     for name, payload in summary.get("regime", {}).items():
         lines.append(f"- {name}: barras={payload['bars']} pnl={payload['pnl']:.4f} holds={payload['holds']}")
     pnl = summary["pnl"]
+    if "reason" in result["equity"].columns:
+        lines.extend(["", "## Motivos de decisão", ""])
+        for reason, count in result["equity"]["reason"].value_counts().items():
+            lines.append(f"- {reason}: {int(count)}")
     lines.extend(["", "## Conclusão", ""])
     if pnl is None or pnl <= 0:
         lines.append("O EV líquido fora da amostra não é positivo. O sistema não deve operar com estes resultados.")

@@ -10,11 +10,11 @@ import pandas as pd
 import websockets
 
 from btc_quant.backtest.engine import execute
-from btc_quant.data.bars import aggregate_klines
+from btc_quant.data.bars import build_bars
 from btc_quant.data.book import LocalOrderBook, synchronize
 from btc_quant.data.collector import fetch_snapshot
 import requests
-from btc_quant.data.quality import assess_bars, assess_book_snapshot
+from btc_quant.data.quality import assess_book_snapshot
 from btc_quant.engine.decision import EngineState, Portfolio, decide
 from btc_quant.models.features import build_feature_frame
 from btc_quant.models.risk import AdaptiveThreshold
@@ -40,6 +40,11 @@ async def run_paper(config: dict, seconds: float = 90) -> Path:
     klines.extend(_bootstrap_klines(config))
     portfolio = Portfolio(cash=float(config["paper"]["initial_cash"]))
     state = EngineState(threshold=AdaptiveThreshold(config))
+    feature_path = Path(config["_root"]) / "artifacts" / "features.parquet"
+    if feature_path.exists():
+        history = pd.read_parquet(feature_path, columns=["forward_return"]).dropna()
+        for value in history["forward_return"].tail(int(config["windows"]["outcome"])):
+            state.outcomes.append(float(value))
     deadline = time.time() + seconds
     out = Path(config["_root"]) / "artifacts" / "paper_decisions.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -97,13 +102,21 @@ async def run_paper(config: dict, seconds: float = 90) -> Path:
             reason = "warming_up"
             p_up = None
             if len(klines) >= int(config["windows"]["parkinson"]) * int(config["bar_seconds"]):
-                bars = assess_bars(aggregate_klines(pd.DataFrame(klines), int(config["bar_seconds"])), config)
+                bars = build_bars(pd.DataFrame(klines), config)
+                bars = bars.loc[bars["n_seconds"] >= int(config["data"]["min_seconds_per_bar"])].reset_index(drop=True)
                 features = build_feature_frame(bars, config, pd.DataFrame(klines))
                 row = features.iloc[-1].to_dict()
                 if not book_ok:
                     row["quality_ok"] = False
                     row["features_ok"] = False
                     reason = book_reason
+                elif row.get("roll_spread") is None or not pd.notna(row.get("roll_spread")):
+                    # Com livro ao vivo, o spread cotado substitui o Roll quando este é inválido.
+                    quoted = float(snap["best_ask"]) - float(snap["best_bid"])
+                    row["roll_spread"] = quoted
+                    row["half_spread"] = quoted / 2.0
+                    others = ["parkinson", "theilsen_slope", "zscore", "recent_return", "aggression_imbalance"]
+                    row["features_ok"] = bool(row.get("quality_ok")) and all(pd.notna(row.get(name)) for name in others)
                 if model is not None and row.get("features_ok"):
                     frame = pd.DataFrame([row])
                     p_up = float(model.predict_proba(frame)[0])
@@ -136,7 +149,21 @@ async def run_paper(config: dict, seconds: float = 90) -> Path:
             )
             print(f"paper action={action} reason={reason} book_ok={book_ok}", flush=True)
 
-    pd.DataFrame(decisions).to_parquet(out, index=False)
+    frame = pd.DataFrame(decisions)
+    horizon_ms = int(config["horizon_bars"]) * int(config["bar_seconds"]) * 1000
+    realized = []
+    for row in frame.itertuples(index=False):
+        future = frame.loc[frame["time"] >= row.time + horizon_ms, "mid"]
+        if future.empty or row.mid is None or pd.isna(row.mid):
+            realized.append(None)
+        else:
+            realized.append(float(future.iloc[0] / row.mid - 1.0))
+    frame["realized_return"] = realized
+    frame.to_parquet(out, index=False)
+    scored = frame.dropna(subset=["p_up", "realized_return"])
+    if not scored.empty:
+        hit = ((scored["p_up"] >= 0.5) == (scored["realized_return"] > 0)).mean()
+        print(f"paper scored={len(scored)} hit_rate={hit:.3f}", flush=True)
     return out
 
 
@@ -144,7 +171,7 @@ def _bootstrap_klines(config: dict) -> list[dict]:
     """Carrega velas de 1s já fechadas para as janelas dos modelos."""
     base = config["data"]["rest_base"]
     symbol = config["symbol"]
-    need = int(config["windows"]["parkinson"]) * int(config["bar_seconds"]) + 120
+    need = (int(config["windows"]["parkinson"]) + 8) * int(config["bar_seconds"]) + int(config["windows"]["roll"])
     rows: list[dict] = []
     end_time = None
     while len(rows) < need:
